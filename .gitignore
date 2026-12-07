@@ -1,0 +1,15 @@
+/.cache/
+/.venv/
+/checkpoints/
+/exp_res/
+/reports/
+/datasets/BREPS_user_study/images/*
+!/datasets/BREPS_user_study/images/.gitkeep
+/datasets/BREPS_user_study/masks/*
+!/datasets/BREPS_user_study/masks/.gitkeep
+/datasets/BREPS_user_study/user_masks/*
+!/datasets/BREPS_user_study/user_masks/.gitkeep
+/datasets/critical_shifts/*
+!/datasets/critical_shifts/.gitkeep
+/datasets/critical_shifts_smoke/
+__pycache__/
