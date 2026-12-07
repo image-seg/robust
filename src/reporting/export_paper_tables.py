@@ -1,4 +1,8 @@
-"""Export the four tables in the final paper as long-form CSV files."""
+"""Export the paper's result tables as long-form CSV files."""
+
+import argparse
+import json
+from pathlib import Path
 
 import pandas as pd
 
@@ -45,7 +49,42 @@ def robustness(boxes):
     return pd.concat(frames, ignore_index=True)
 
 
-def main():
+def latency_table(folder):
+    frames = []
+    reference = None
+    reference_hardware = None
+    methods = set(USER_METHODS) - {"oracle"} | {"proposed_without_grad"}
+    for model in data.MODELS:
+        run = folder / model
+        manifest = pd.read_csv(run / "manifest.csv", dtype=str, keep_default_na=False)
+        settings = json.loads((run / "environment.json").read_text(encoding="utf-8"))
+        hardware = tuple(settings[key] for key in ("gpu", "cpu", "threads", "repeats", "tf32_matmul", "tf32_cudnn"))
+        if reference is None:
+            reference, reference_hardware = manifest, hardware
+        elif not reference.equals(manifest) or hardware != reference_hardware:
+            raise ValueError("Latency runs must use the same boxes, hardware, threads and repeats")
+        rows = pd.read_csv(run / "summary.csv")
+        if (manifest.empty or not manifest.case.is_unique or settings["boxes"] != len(manifest)
+                or set(rows.method) != methods or rows.method.duplicated().any()
+                or not rows.measurements.eq(len(manifest) * settings["repeats"]).all()
+                or not rows.median_ms.gt(0).all() or not rows.p95_ms.ge(rows.median_ms).all()):
+            raise ValueError(f"Invalid or incomplete latency summary in {run}")
+        frames.append(rows.assign(model=model))
+    return pd.concat(frames, ignore_index=True)[["model", "method", "median_ms", "p95_ms", "measurements"]]
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--latency_dir", type=Path, help="export table 5 from the latency run directories")
+    args = parser.parse_args(argv)
+    out = data.ROOT / "reports" / "tables"
+    out.mkdir(parents=True, exist_ok=True)
+    if args.latency_dir is not None:
+        path = out / "table_5.csv"
+        latency_table(args.latency_dir).to_csv(path, index=False, float_format="%.6f")
+        print(path)
+        return
+
     boxes = data.load_mp()
     attacks = data.reproduced(data.load_cs()).query("kind == 'bad'")
     user = user_means(boxes, {name: data.METHODS[key] for name, key in USER_METHODS.items()})
@@ -63,8 +102,6 @@ def main():
         for row in transfer.itertuples(index=False)
     ]
     transfer = transfer.rename(columns={"iou": "user_iou"})
-    out = data.ROOT / "reports" / "tables"
-    out.mkdir(parents=True, exist_ok=True)
     for number, table in enumerate((user, robustness(boxes), table3, transfer), 1):
         path = out / f"table_{number}.csv"
         table.to_csv(path, index=False, float_format="%.9f")

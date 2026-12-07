@@ -468,6 +468,8 @@ def summary_md(T: pd.DataFrame, K: pd.DataFrame, meta: dict, astar: dict, checks
          f"при α ∈ {{{', '.join(f'{x:g}' for x in meta.get('alphas', []))}}} в обоих режимах. Картинки COCO A "
          f"(на них считался вектор steering) не входят ни в обучение, ни в оценку: "
          f"{checks['exclude_A']['kept_images']} картинок, {checks['exclude_A']['kept_boxes']} боксов.", ""]
+    if a.without_grad:
+        L += ["Абляция без кандидатов градиентной коррекции и признаков сравнения с ними.", ""]
     if src_meta is None:
         L.append(f"CatBoostRanker ({a.loss}), {a.iterations} итераций, depth {a.depth}, lr {a.lr}, {a.task_type}; "
                  f"{a.folds} фолдов по картинкам (стратификация по набору), оценка вне фолда. Признаки: f_* / x_* пула, "
@@ -581,6 +583,9 @@ def run(a) -> int:
     if a.steering_only:
         kinds = ("undef", "hsel", "steer_mm0", "steer_mm1")
         P = P[P.cand_kind.isin(kinds)].reset_index(drop=True)
+    elif a.without_grad:
+        P = P.loc[~P.cand_kind.isin(("grad_mm0", "grad_mm1"))].reset_index(drop=True)
+        P = P.drop(columns=["x_iou_grad_mm0", "x_iou_grad_mm1"], errors="ignore")
     src_meta = None
     if a.apply_model:
         src = Path(a.apply_model)
@@ -598,6 +603,8 @@ def run(a) -> int:
     B = per_box(P, s, astar)
     if a.steering_only:
         B = B.drop(columns=["grad_mm0", "grad_mm1", "bon_mm0", "bon_mm1"])
+    elif a.without_grad:
+        B = B.drop(columns=["grad_mm0", "grad_mm1"])
     B.to_csv(out / "per_box.csv.gz", index=False, float_format="%.6f")
     kinds = sorted(set(B.kind))
     T = table(B, a).assign(ann="+".join(kinds))
@@ -637,8 +644,11 @@ def parse_args(argv=None):
     p.add_argument("--pool_dir", required=True, help="out_dir of build_candidate_pool.py (merged)")
     p.add_argument("--out_dir", required=True)
     p.add_argument("--apply_model", default="", help="out_dir of another run: score this pool with its selectors")
-    p.add_argument("--steering_only", action="store_true",
-                   help="train the steering ablation on both output modes at alpha 0 and positive alpha")
+    ablation = p.add_mutually_exclusive_group()
+    ablation.add_argument("--steering_only", action="store_true",
+                          help="train on both output modes at alpha 0 and positive alpha")
+    ablation.add_argument("--without_grad", action="store_true",
+                          help="train on baseline, BoN and steering, removing all gradient features")
     p.add_argument("--alpha_star_from", default="", help="out_dir of another run: take its steering alpha* "
                                                          "(default: chosen on this pool's COCO A boxes)")
     p.add_argument("--task_type", default="GPU", choices=["GPU", "CPU"])
@@ -654,8 +664,8 @@ def parse_args(argv=None):
     p.add_argument("--verbose", type=int, default=100, help="CatBoost log every N iterations (0 = silent)")
     p.add_argument("--refit", action="store_true", help="train again even if this configuration's models exist")
     args = p.parse_args(argv)
-    if args.steering_only and args.apply_model:
-        p.error("--steering_only is a training ablation")
+    if (args.steering_only or args.without_grad) and args.apply_model:
+        p.error("candidate ablations are training options")
     return args
 
 

@@ -69,6 +69,18 @@ def _load_binary_mask(path: Path, target_shape: Optional[tuple[int, int]] = None
     return (m > 0)
 
 
+def user_box(record: UserMaskRecord, original_size: tuple[int, int]) -> np.ndarray | None:
+    """Extract a valid user box in the common 1024 frame."""
+    mask = _load_binary_mask(record.path, target_shape=original_size)
+    if not mask.any():
+        return None
+    rmin, rmax, cmin, cmax = get_bbox_from_mask(mask.astype(np.uint8))
+    if cmax <= cmin or rmax <= rmin:
+        return None
+    coords = np.array([[cmin, rmin, cmax, rmax]], dtype=np.int32)
+    return original_to_1024(coords, original_size)[0]
+
+
 def build_user_cases(raw_tasks, predictor, gt_tensor):
     """user_study: turn each user mask into a case dict with bad_box (tight user
     bbox, 1024 frame) and best_box (tight GT bbox, 1024 frame = the ideal box)."""
@@ -83,16 +95,11 @@ def build_user_cases(raw_tasks, predictor, gt_tensor):
     cases = []
     for rec in raw_tasks:
         try:
-            um = _load_binary_mask(rec.path, target_shape=orig_size)
+            bad_box_1024 = user_box(rec, orig_size)
         except Exception:
             continue
-        if um.sum() == 0:
+        if bad_box_1024 is None:
             continue
-        rmin, rmax, cmin, cmax = get_bbox_from_mask(um.astype(np.uint8))
-        ub = np.array([cmin, rmin, cmax, rmax], dtype=np.int32)
-        if ub[2] - ub[0] <= 0 or ub[3] - ub[1] <= 0:
-            continue
-        bad_box_1024 = original_to_1024(ub[None], orig_size)[0]
         cases.append({"bad_box": bad_box_1024.tolist(),
                       "best_box": best_box_1024.tolist(),
                       "bad_iou": float("nan"), "best_iou": float("nan"),

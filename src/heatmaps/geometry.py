@@ -44,16 +44,22 @@ def original_to_1024(
     return b.reshape(-1, 4)
 
 
-def _prepare_image(image_path: str, predictor) -> tuple[int, int]:
-    """Load image, resize if needed, encode with predictor. Return (H, W)."""
-    img_bgr = cv2.imread(image_path)
+def read_prepared_image(image_path: str | Path) -> np.ndarray:
+    """Read RGB pixels in the user-study image frame, before model preprocessing."""
+    img_bgr = cv2.imread(str(image_path))
     if img_bgr is None:
         raise FileNotFoundError(f"Cannot read image: {image_path}")
     img = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB)
     if img.shape[0] > 1024 and img.shape[1] > 1024:
         img = cv2.resize(img, (1024, 1024))
+    return img
+
+
+def _prepare_image(image_path: str, predictor) -> tuple[int, int]:
+    """Load and encode an image. Return (H, W)."""
+    img = read_prepared_image(image_path)
     predictor.set_image(img)
-    return img.shape[:2]  # (H, W)
+    return img.shape[:2]
 
 
 _IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}

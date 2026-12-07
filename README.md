@@ -1,6 +1,6 @@
 # «Повышение качества и устойчивости моделей интерактивной сегментации при неточных ограничивающих рамках»
 
-`src/scripts/` содержит экспериментальные скрипты для SAM ViT-B, SAM 2.1 Hiera-B+ и SAM 3 PE-L+. В `src/heatmaps/` находятся сетка для поиска критических сдвигов и адаптеры моделей. `src/reporting/` выгружает таблицы 1–4 и строит рисунки. [Формат данных](datasets/README.md)
+`src/scripts/` содержит экспериментальные скрипты для SAM ViT-B, SAM 2.1 Hiera-B+ и SAM 3 PE-L+. В `src/heatmaps/` находятся сетка для поиска критических сдвигов и адаптеры моделей. `src/reporting/` выгружает таблицы 1–5 и строит рисунки. [Формат данных](datasets/README.md)
 
 ## Установка
 
@@ -75,3 +75,24 @@ python src/reporting/make_figures.py
 Пары критических сдвигов записываются в `datasets/critical_shifts/<model>/`. Экспериментальные результаты сохраняются в `exp_res/`, итоговые CSV и PNG — в `reports/`. Для построения таблиц на CPU нужны `exp_res/paper_table_{mp,cs}.csv`. Для рисунков дополнительно нужны `layers_mm{0,1}.csv` из `exp_res/steer_scan_<model>/`, а также `cos_own.csv` и `geometry.csv` из `exp_res/steer_universal/<model>_L2.norm3/`.
 
 Для абляции из §5.1 передайте `--steering_only` скрипту `src/scripts/train_pool_catboost.py`. Скрипт обучит CatBoost на кандидатах стиринга и исходных масках при `α=0` с той же схемой фолдов. Например, используйте `--pool_dir exp_res/pool_SAM_mp --out_dir exp_res/cb_SAM_steering_only_mp`.
+
+## Задержка на рамку
+
+После `run_paper_all.sh` обучите ранжировщики для варианта без градиентных кандидатов на тех же пулах и фолдах. Затем измерьте задержку на одном GPU последовательно для всех моделей.
+
+```bash
+(
+    set -e
+    export CUDA_VISIBLE_DEVICES=0
+    for model in SAM SAM2.1 SAM3; do
+        python src/scripts/train_pool_catboost.py --pool_dir "exp_res/pool_${model}_mp" \
+            --out_dir "exp_res/cb_${model}_without_grad_mp" --without_grad
+        python src/scripts/benchmark_latency.py --model "$model"
+    done
+    python src/reporting/export_paper_tables.py --latency_dir exp_res/latency
+)
+```
+
+Если для полного ранжировщика меняли число фолдов или seed, передайте те же `--folds` и `--seed` при обучении абляции. Для замеров можно передать готовый список рамок через `--manifest`. По умолчанию скрипт с seed 42 выбирает по 5 изображений из каждого набора и по 3 мобильные и 3 настольные рамки на изображение. Для пробного прогона можно уменьшить `--images_per_subset`, `--boxes_per_kind` и `--repeats`. Для результатов пробного прогона `run_paper_all.sh` используйте `--tag _mp_smoke`, абляцию с `--folds 2 --iterations 50` и отдельный `--out_dir exp_res/latency_smoke` у бенчмарка.
+
+После прогрева каждый метод обрабатывает те же 300 рамок в каждом из 3 проходов при 4 потоках CPU. На одну рамку приходится полное время кодирования её изображения и время обработки рамки до получения маски на CPU. Кандидаты BoN и стиринга для одной рамки декодируются совместно. Замер включает вычисление признаков, подготовку данных и вызов CatBoost на CPU. В `exp_res/latency/<model>/` сохраняются список рамок, сырые замеры, медиана и p95, а также параметры окружения. Итоговые значения для трёх моделей записываются в `reports/tables/table_5.csv`.

@@ -44,10 +44,9 @@ class Frames:
         return original_to_1024(x / self.dec.frame * sc, (H, W))
 
 
-def ascend(dec, b0: torch.Tensor, gt: torch.Tensor, steps: int, lr: float, multimask: bool, every: int,
-           stride: int, frames: Frames) -> list:
-    """Optimise the predicted IoU for every box and record each checkpoint."""
-    import steer_models_scan as SMS
+def visit_gradient_checkpoints(dec, b0: torch.Tensor, steps: int, lr: float, multimask: bool, every: int,
+                               record, *, include_start: bool = False) -> None:
+    """Run Adam on the predicted IoU and pass checkpoint outputs to record."""
     N = b0.shape[0]
     cx, cy = (b0[:, 0] + b0[:, 2]) / 2, (b0[:, 1] + b0[:, 3]) / 2
     w, h = (b0[:, 2] - b0[:, 0]).clamp(min=2.0), (b0[:, 3] - b0[:, 1]).clamp(min=2.0)
@@ -59,25 +58,37 @@ def ascend(dec, b0: torch.Tensor, gt: torch.Tensor, steps: int, lr: float, multi
         return torch.stack([p[:, 0] - ww / 2, p[:, 1] - hh / 2, p[:, 0] + ww / 2, p[:, 1] + hh / 2], dim=1)
 
     ar = torch.arange(N, device=b0.device)
-    out = []
     with torch.inference_mode(False), torch.enable_grad():
         for step in range(steps + 1):
             bx = to_boxes(params)
             low_all, iou_all = dec.decode(bx)
             low, head = dec.pick(low_all, iou_all, multimask)
             scores = iou_all[ar, head]
-            if step % every == 0 or step == steps:
+            if (include_start or step > 0) and (step % every == 0 or step == steps):
                 with torch.no_grad():
-                    m = dec.masks(low.detach())
-                    out.append({"step": step, "iou": SMS.batch_iou(m, gt).cpu().numpy(),
-                                "pred": scores.detach().float().cpu().numpy(), "head": head.cpu().numpy(),
-                                "heads_pred": iou_all[:, 1:].detach().float().cpu().numpy(),
-                                "box_1024": frames.to_1024(bx), "small": m[:, ::stride, ::stride].cpu()})
+                    record(step, bx.detach(), low.detach(), head, iou_all.detach(), scores.detach())
             if step == steps:
                 break
             opt.zero_grad()
             (-scores.sum()).backward()
             opt.step()
+
+
+def ascend(dec, b0: torch.Tensor, gt: torch.Tensor, steps: int, lr: float, multimask: bool, every: int,
+           stride: int, frames: Frames) -> list:
+    """Record gradient checkpoints with ground-truth IoU for the offline pool."""
+    import steer_models_scan as SMS
+
+    out = []
+
+    def record(step, box, low, head, ious, scores):
+        masks = dec.masks(low)
+        out.append({"step": step, "iou": SMS.batch_iou(masks, gt).cpu().numpy(),
+                    "pred": scores.float().cpu().numpy(), "head": head.cpu().numpy(),
+                    "heads_pred": ious[:, 1:].float().cpu().numpy(),
+                    "box_1024": frames.to_1024(box), "small": masks[:, ::stride, ::stride].cpu()})
+
+    visit_gradient_checkpoints(dec, b0, steps, lr, multimask, every, record, include_start=True)
     return out
 
 

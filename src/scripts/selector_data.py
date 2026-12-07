@@ -79,3 +79,33 @@ def pool_relative(df: pd.DataFrame, cols: list[str], key: str = "case") -> pd.Da
     if borda:
         out["c_borda"] = np.mean([s * rank[c].values for c, s in borda], axis=0)
     return pd.DataFrame(out, index=df.index)
+
+
+def single_pool_relative(frame: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
+    """Vectorized pool_relative for one prompt on the inference path."""
+    import warnings
+
+    x = frame[cols]
+    values = x.to_numpy(dtype=np.float64)
+    with warnings.catch_warnings(), np.errstate(divide="ignore", invalid="ignore"):
+        warnings.simplefilter("ignore", RuntimeWarning)  # Entire columns may be missing for this prompt.
+        mean = np.nanmean(values, axis=0)
+        std = np.nanstd(values, axis=0, ddof=1)
+        high, low = np.nanmax(values, axis=0), np.nanmin(values, axis=0)
+        rank = x.rank(pct=True, method="average").to_numpy()
+        centered = values - mean
+        blocks = (np.where(std > 0, centered / std, np.nan), values - high, centered,
+                  np.where(high > low, (values - low) / (high - low), np.nan), rank)
+    prefixes = ("c_z_", "c_dmax_", "c_dmean_", "c_span_", "c_rank_")
+    out = {prefix + col: block[:, j] for prefix, block in zip(prefixes, blocks)
+           for j, col in enumerate(cols)}
+    positions = {col: j for j, col in enumerate(cols)}
+    for col in ("f_pred", "f_agree_mean", "x_iou_undef"):
+        if col in positions:
+            j = positions[col]
+            out[f"c_pool_std_{col}"] = std[j]
+            out[f"c_pool_mean_{col}"] = mean[j]
+    borda = [sign * rank[:, positions[col]] for col, sign in BORDA_TERMS if col in positions]
+    if borda:
+        out["c_borda"] = np.mean(borda, axis=0)
+    return pd.DataFrame(out, index=frame.index)
