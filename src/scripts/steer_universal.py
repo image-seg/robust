@@ -12,7 +12,6 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from heatmaps.env_dispatch import maybe_dispatch_to_env
 from heatmaps.model_backend import load_model
 import steer_models_scan as scan
 import steering_candidates
@@ -124,7 +123,6 @@ def main(argv=None):
     else:
         if not args.model_name or not args.scan_dir:
             parser.error("--model_name and --scan_dir are required to collect directions")
-        maybe_dispatch_to_env(args.model_name, __file__)
         directions = collect_directions(args)
         out.mkdir(parents=True, exist_ok=True)
         np.savez_compressed(out / "vectors.npz", **{f"dimg/{d}": x for d, x in directions.items()})

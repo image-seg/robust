@@ -2,19 +2,39 @@
 
 `src/scripts/` содержит экспериментальные скрипты для SAM ViT-B, SAM 2.1 Hiera-B+ и SAM 3 PE-L+. В `src/heatmaps/` находятся сетка для поиска критических сдвигов и адаптеры моделей. `src/reporting/` выгружает таблицы 1–4 и строит рисунки. Каталог можно перенести целиком и запустить отдельно от BREPS. [Формат данных](datasets/README.md)
 
-## Окружение
+## Установка
 
-Для полного прогона используйте Linux, Bash, Python 3.12 и CUDA. Команды выполняются из `paper_state`. PyTorch и основные зависимости устанавливаются в активное окружение. [PyTorch 2.10](https://pytorch.org/get-started/previous-versions/) · [SAM 2](https://github.com/facebookresearch/sam2/blob/main/INSTALL.md) · [SAM 3 0.1.4](https://pypi.org/project/sam3/0.1.4/)
+Для всех прогонов используйте Linux, Bash, Git, Python 3.12 с модулем `venv` и GPU NVIDIA с драйвером, поддерживающим CUDA 12.8. Из корня репозитория создайте одно окружение `.venv` для SAM, SAM 2.1 и SAM 3. [Сборки PyTorch с CUDA](https://pytorch.org/get-started/previous-versions/)
 
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
+python -m pip install --upgrade pip 'setuptools>=61,<82' wheel
 python -m pip install torch==2.10.0 torchvision==0.25.0 --index-url https://download.pytorch.org/whl/cu128
-SAM2_BUILD_CUDA=0 python -m pip install -r requirements-models.txt
-python -m pip install --no-deps open-clip-torch==2.32.0
+SAM2_BUILD_CUDA=0 python -m pip install --no-build-isolation -r requirements-models.txt
+python -m pip check
 ```
 
-Для выгрузки таблиц и рисунков по готовым экспериментальным CSV достаточно `python -m pip install -r requirements.txt`. Для отдельного окружения SAM 3 можно задать `BREPS_SAM3_ENV` с именем conda-окружения.
+Сборка SAM 2 использует уже установленный PyTorch. `setuptools` сохраняет модуль `pkg_resources`, который импортирует SAM 3. Словарь токенизатора устанавливается с `open-clip-torch`. [Сборка SAM 2](https://raw.githubusercontent.com/facebookresearch/sam2/c2ec8e14a185632b0a5d8b161928ceb50197eddc/pyproject.toml) · [Документация setuptools](https://setuptools.pypa.io/en/latest/deprecated/pkg_resources.html)
+
+Перед прогонами проверьте импорты, словарь и доступность GPU.
+
+```bash
+PYTHONPATH=src python - <<'PY'
+import torch
+from catboost import CatBoostRanker
+from segment_anything import SamPredictor
+from sam2.sam2_image_predictor import SAM2ImagePredictor
+from sam3.model_builder import build_sam3_image_model
+from heatmaps.sam3_adapter import find_bpe_path
+
+assert torch.cuda.is_available(), 'PyTorch не видит GPU CUDA'
+find_bpe_path()
+print(torch.__version__, torch.cuda.get_device_name(0))
+PY
+```
+
+Для выгрузки таблиц и рисунков по готовым экспериментальным CSV достаточно `python -m pip install -r requirements.txt`.
 
 Распакуйте пользовательский архив в `datasets/BREPS_user_study/` и положите веса в следующие каталоги.
 
@@ -28,8 +48,10 @@ python -m pip install --no-deps open-clip-torch==2.32.0
 
 ## Воспроизведение
 
+Выполните команды из корня репозитория в активном окружении `.venv`.
+
 ```bash
-# Для нескольких GPU укажите, например, GPUS="0 1 2 3".
+# Для нескольких GPU задайте GPUS="0 1 2 3" и CUDA_VISIBLE_DEVICES=0,1,2,3.
 export GPUS=0
 export CUDA_VISIBLE_DEVICES=0
 bash src/scripts/run_steer_models_scan.sh

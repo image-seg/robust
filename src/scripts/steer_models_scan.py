@@ -22,8 +22,6 @@ for _p in (_HERE, _HERE.parent):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-from heatmaps.env_dispatch import maybe_dispatch_to_env  # noqa: E402
-
 EPS = 1e-12
 MODES = (0, 1)                       # multimask_output False / True
 TOKEN_GROUPS = ("all", "mask0", "mask123", "prompt")
@@ -843,7 +841,6 @@ def parse_args(argv=None):
 
 def main(argv=None) -> int:
     args = parse_args(argv)
-    maybe_dispatch_to_env(args.model_name, __file__)
     try:
         return run(args)
     except CheckFailed as e:

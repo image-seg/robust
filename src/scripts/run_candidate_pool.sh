@@ -4,7 +4,7 @@
 # head-select, grad 30 steps with and without multimask, BoN with centre noise
 # with and without multimask, steering at L2.norm3 at every alpha with and
 # without multimask. Each model needs its finished scan (exp_res/steer_scan_<model>:
-# the steering vector). SAM-3 can use the conda env named by BREPS_SAM3_ENV.
+# the steering vector).
 #
 # Models run one after the other; each model's images are split over the GPUs
 # of GPUS, one process per GPU (shard_<i>/), merged on the CPU afterwards.

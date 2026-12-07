@@ -19,8 +19,6 @@ for _p in (_HERE, _HERE.parent):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-from heatmaps.env_dispatch import maybe_dispatch_to_env  # noqa: E402
-
 NAN = float("nan")
 MODES = (0, 1)
 
@@ -557,7 +555,6 @@ def main(argv=None) -> int:
         ma = m.parse_args(argv)
         return merge_shards(Path(ma.out_dir))
     args = parse_args(argv)
-    maybe_dispatch_to_env(args.model_name, __file__)
     return run(args)
 
 

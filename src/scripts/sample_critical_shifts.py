@@ -24,9 +24,6 @@ successes in the order, as if images were tried one at a time.
 Re-running the same command resumes: CSVs already in --out_dir are reused
 (comp_hw --continue_from), a CSV cut off by a killed run is recomputed.
 
-SAM-3 re-execs itself into the sam3 conda env (heatmaps/env_dispatch.py), so
-torchrun runs from that env too.
-
 --check (on unless --no_check) runs comp_hw's batched path on the first image
 in this process and compares its masks with the predictor's own public
 predict() on the same pixel boxes, and the CSV box frame with SAM-1's: a wrong
@@ -73,7 +70,6 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from heatmaps import comp_hw as CH  # noqa: E402
-from heatmaps.env_dispatch import maybe_dispatch_to_env  # noqa: E402
 from user_study import DATASETS
 from find_critical_shifts import find_critical_shift  # noqa: E402  (src/scripts/ is sys.path[0])
 
@@ -271,7 +267,6 @@ def check_model(args, img: Path, mask: Path, device: torch.device) -> None:
 
 def main() -> None:
     args = parse_args()
-    maybe_dispatch_to_env(args.model_name, __file__)
 
     root, out_dir = Path(args.root), Path(args.out_dir)
     imgs, masks = index_dir(root / "images"), index_dir(root / "masks")
